@@ -1,8 +1,8 @@
 # Deploying the Neptive portal (portal.neptive.com)
 
 Script: `neptive/scripts/deploy-prod.sh`. Everything below was rehearsed locally on the production image
-(`neptive/dev/rehearse-prod-image.sh`, `neptive/dev/prod-check.mjs`) against a restored production dump; the first run on the server was the deploy of 19 Nov (see "Deploy log"). Nothing is pending: the server runs
-`neptive-next-5a594471` since 24 Nov.
+(`neptive/dev/rehearse-prod-image.sh`, `neptive/dev/prod-check.mjs`) against a restored production dump; the first run on the server was the deploy of 19 Nov (see "Deploy log"). The server runs
+`neptive-next-5a594471` since 24 Nov; one image is prepared and not deployed ("Next deploy, prepared 2026-11-30").
 
 ## What the server looks like (read-only checks, 19 Nov 2026)
 
@@ -199,6 +199,46 @@ identical to the repo's `dynamicconfig/`) is what finally lets the checkout go.
 - `.dockerignore` did not exclude `.env`, `.env.*` or `neptive/dev/.data`, so any `docker build` run from a developer checkout copied the local `.env` (NOT_SECURED, local DB URLs) and the customer dumps into `/app`; fixed, and the script builds from `git archive` anyway. Production's image was not affected (the server checkout has no `.env`).
 - Production has `RESEND_API_KEY` but, by variable names, no `EMAIL_FROM_ADDRESS` / `EMAIL_FROM_NAME`: `sendEmailSync`
   returns early without them, so no email leaves today. Unchanged by this deploy.
+
+## Next deploy, prepared 2026-11-30 (not run)
+
+PED calendar month navigation. Nothing else: no schema, API, approval, variant or scheduling change.
+
+- Image `local/postiz-neptive:neptive-next-9c02592b` (commit `9c02592b` of `neptive-next`), id
+  `sha256:360dcb729db515251e4dcdcbcde04c22cb54cb55a8debde700c126ad1574b38f`, amd64, 2.37 GB as `docker save`
+  (2,373,092,352 bytes), no `.env` / dev data (checked inside the image). Built with exactly step 1's command (`git archive`
+  + `docker build -f Dockerfile.dev --build-arg NEXT_PUBLIC_VERSION=neptive`): 6 min 24 s. Commits after `9c02592b` touch only docs.
+  Run: `neptive/scripts/deploy-prod.sh --dry-run --stop-before-schema --sha 9c02592b`, then the same with
+  `--i-have-approval` instead of `--dry-run`. The dry run of 30 Nov printed all 8 steps and executed nothing.
+- What it changes (frontend only):
+  - PED calendar (agency `/agency/<customer>/ped` and portal "Vista calendario del mese"): previous / next month, month name +
+    number of contents, month chips with counts when the plan spans more than two months, an explicit message for an empty
+    month. Reachable months = every month of `periodStart..periodEnd` plus any month that holds an item outside the period
+    (flagged "Fuori dal periodo del piano"). Opens on the current month if reachable, else the first month with content, else the
+    first month of the period. Phones keep the list, which shows every item of the plan.
+  - Days are bucketed on the Europe/Rome clock. Before, the day was the UTC date: an item between 00:00 and 01:00 (CET) /
+    02:00 (CEST) Rome sat in the previous day's cell, on the last day of a month in the previous month. Card times and the
+    "Periodo:" line are Rome time too (they followed the browser's zone).
+- Schema: `schema.prisma` is identical to `5a594471` (the image now on the server), so the schema step is expected to find nothing.
+  Smoke test of the image (`IMAGE=... rehearse-prod-image.sh restore` + `schema` + `up`, prod dump of 19 Nov 14:28): the one-time
+  diff on that old dump left the 82 existing tables' row counts identical (104 tables after, new ones empty), container start
+  printed "The database is already in sync with the Prisma schema.", "Backend is running" once, backend / frontend / orchestrator
+  `online` with 0 restarts, container 0 restarts, `/auth/login`, `/portal/login`, `/portal/password` 200 with no "postiz" in the
+  HTML, `/api/neptive/portal/me` 401. The calendar itself was checked in a browser on the dev build (`neptive/dev/qa-calendar.mjs`),
+  not on this image.
+- **Disk: free space first, or the preflight stops.** The server has about 7 GB free and the preflight wants 14 GB. The server holds
+  `local/postiz-neptive:neptive` = `neptive-next-5a594471` (running), plus `rollback-20261124-1626` and `neptive-next-d54aa4c8`,
+  which are the **same image** (`e50c0317`, 19 Nov version, 11.6 GB): removing only one tag frees nothing, **both tags must be
+  removed** before the deploy (this loses the 19 Nov rollback; the deploy tags today's running image `5a594471` as the new
+  `rollback-<date>`):
+
+  ```
+  ssh neptive-hostinger-01 'docker rmi local/postiz-neptive:rollback-20261124-1626 local/postiz-neptive:neptive-next-d54aa4c8; df -h /'
+  ```
+
+  A write on the server: do it deliberately, only with Lorenzo's approval, then check `df -h /` shows >= 14 GB.
+- Expected downtime: as on 24 Nov (1 min 42 s measured); the schema step is empty. Rollback: as above (the previous image,
+  tag `rollback-<date>`, no database restore needed: nothing changed in the database).
 
 ## Deploy log
 
