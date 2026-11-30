@@ -81,6 +81,15 @@ node neptive/dev/schedule-check.mjs   # approval -> scheduling e2e against the r
 
 The existing single-post items are not touched by the seed. Loading variants by SQL: `neptive/docs/variants-loading.md`.
 
+## PED calendar month navigation
+
+```
+neptive/dev/seed-calendar.sh [remove]   # Casa Pandora plan "PED Novembre 2026 – Gennaio 2027 (QA calendario)": items in Nov/Dec/Jan on the
+                                        # Rome-midnight boundaries, one in March 2027 (February empty), one undated; DRAFT posts only
+node neptive/dev/qa-calendar.mjs        # seeds, then walks every month in agency + portal at 1440x900 (browser zone America/New_York on
+                                        # purpose), limits, counts, chips, keyboard, phones 390x844; shots + log in .data/shots/calendar/
+```
+
 ## Client passwords (see `neptive/docs/client-credentials.md`)
 
 ```

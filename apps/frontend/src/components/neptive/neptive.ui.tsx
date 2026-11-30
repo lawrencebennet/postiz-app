@@ -179,9 +179,12 @@ export const formatPeriod = (start?: string | null, end?: string | null) => {
   const e = end ? new Date(end) : null;
   const ok = (d: Date | null): d is Date => !!d && !Number.isNaN(d.getTime());
   if (!ok(s) && !ok(e)) return '';
-  const short = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
-  const long = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
-  if (ok(s) && ok(e)) return `${s.getFullYear() === e.getFullYear() ? short.format(s) : long.format(s)} → ${long.format(e)}`;
+  // Europe/Rome like everything else in the PED: the browser's zone moved a date-only period back a day
+  const rome = 'Europe/Rome';
+  const short = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', timeZone: rome });
+  const long = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: rome });
+  const year = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: rome });
+  if (ok(s) && ok(e)) return `${year.format(s) === year.format(e) ? short.format(s) : long.format(s)} → ${long.format(e)}`;
   return long.format((ok(s) ? s : e) as Date);
 };
 

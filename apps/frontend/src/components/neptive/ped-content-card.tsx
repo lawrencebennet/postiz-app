@@ -99,6 +99,7 @@ export const formatPedDate = (value?: string | null) => {
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'Europe/Rome',
   }).format(date);
 };
 
