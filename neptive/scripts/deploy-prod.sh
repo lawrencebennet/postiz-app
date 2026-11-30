@@ -104,7 +104,7 @@ step_preflight() {
   R "for c in postiz postiz-postgres postiz-redis temporal temporal-postgresql temporal-elasticsearch; do s=\$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \$c); echo \"\$c: \$s\"; case \"\$s\" in 'running healthy'|'running ') ;; *) echo \"\$c is not healthy\"; exit 1;; esac; done"
   R "n=\$($PSQL -c 'select count(*) from mastra_experiment_results'); echo \"mastra_experiment_results rows: \$n\"; test \"\$n\" = 0 || { echo 'not empty: the one-time schema step would lose data. Stop.'; exit 1; }"
   R "$PSQL -c \"select 'QUEUE posts in the next 3 hours: '||count(*) from \\\"Post\\\" where state='QUEUE' and \\\"deletedAt\\\" is null and \\\"publishDate\\\" between now() and now() + interval '3 hours'\" -c \"select 'next QUEUE post: '||coalesce(min(\\\"publishDate\\\")::text,'none') from \\\"Post\\\" where state='QUEUE' and \\\"deletedAt\\\" is null and \\\"publishDate\\\" > now()\""
-  R "test \"\$(docker inspect postiz --format '{{.Config.Image}}')\" = '$LIVE_TAG' && docker compose -f $COMPOSE config --images | grep -qx '$LIVE_TAG' && echo compose service uses $LIVE_TAG"
+  R "test \"\$(docker inspect postiz --format '{{.Config.Image}}')\" = '$LIVE_TAG' && docker compose -f $COMPOSE config --images | grep -x '$LIVE_TAG' >/dev/null && echo compose service uses $LIVE_TAG"
   R "command -v zstd >/dev/null && echo 'zstd present'"
   R "! docker image inspect '$ROLLBACK_TAG' >/dev/null 2>&1 || { echo '$ROLLBACK_TAG already exists: pick another --date'; exit 1; }"
   local id; id="$(Rq "docker inspect postiz --format '{{.Image}}'")"
@@ -157,8 +157,8 @@ step_schema() {
   R "$(one_off "pnpm dlx prisma@6.5.0 migrate diff --from-url \\\"\\\$DATABASE_URL\\\" --to-schema-datamodel $SCHEMA --script") > $D; wc -l $D"
   R "if grep -Eqi 'DROP TABLE|DROP COLUMN|DROP TYPE|DROP SCHEMA|TRUNCATE|DELETE FROM' $D; then echo 'the diff drops data:'; grep -Ei 'DROP TABLE|DROP COLUMN|DROP TYPE|DROP SCHEMA|TRUNCATE|DELETE FROM' $D; exit 1; fi; echo \"statements: \$(grep -c ';' $D); DROP INDEX/CONSTRAINT only:\"; grep -E '^(DROP|ALTER TABLE .* DROP)' $D || echo '  (none: no DROP at all)'"
   R "$(one_off "pnpm dlx prisma@6.5.0 db push --accept-data-loss --schema $SCHEMA") | tail -4"
-  R "$PSQL -c \"select 'neptive_plan_item_variants: '||coalesce(to_regclass('public.neptive_plan_item_variants')::text,'MISSING')\" | tee /dev/stderr | grep -q 'neptive_plan_item_variants: neptive_plan_item_variants'"
-  R "$PSQL -c \"select 'neptive_client_credentials: '||coalesce(to_regclass('public.neptive_client_credentials')::text,'MISSING')\" | tee /dev/stderr | grep -q 'neptive_client_credentials: neptive_client_credentials'"
+  R "$PSQL -c \"select 'neptive_plan_item_variants: '||coalesce(to_regclass('public.neptive_plan_item_variants')::text,'MISSING')\" | tee /dev/stderr | grep 'neptive_plan_item_variants: neptive_plan_item_variants' >/dev/null"
+  R "$PSQL -c \"select 'neptive_client_credentials: '||coalesce(to_regclass('public.neptive_client_credentials')::text,'MISSING')\" | tee /dev/stderr | grep 'neptive_client_credentials: neptive_client_credentials' >/dev/null"
   if [ "$DRY" = 0 ]; then
     Rq "$PSQL -c \"$COUNTS_SQL\"" > "$STATE_DIR/deploy-counts-after-$DATE.txt"
     python3 - "$STATE_DIR/deploy-counts-before-$DATE.txt" "$STATE_DIR/deploy-counts-after-$DATE.txt" <<'PY'
@@ -185,7 +185,7 @@ step_switch() {
 
 health_checks() {
   local want_image="$1" mode="${2:-deploy}"
-  R "for i in \$(seq 1 60); do docker logs postiz 2>&1 | grep -q 'Backend is running' && { echo 'log: Backend is running'; exit 0; }; sleep 3; done; echo 'Backend never reported running within 180 s'; exit 1"
+  R "for i in \$(seq 1 60); do docker logs postiz 2>&1 | grep 'Backend is running' >/dev/null && { echo 'log: Backend is running'; exit 0; }; sleep 3; done; echo 'Backend never reported running within 180 s'; exit 1"
   R "docker inspect -f 'container: {{.State.Status}}, restarts {{.RestartCount}}' postiz; test \"\$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' postiz)\" = 'running 0'"
   R "test \"\$(docker inspect postiz --format '{{.Image}}')\" = \"\$(docker image inspect $want_image --format '{{.Id}}')\" && echo 'container runs $want_image'"
   R "docker exec -i postiz node -e \"let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const l=JSON.parse(s).map(p=>p.name+' '+p.pm2_env.status);console.log('pm2: '+l.join(', '));process.exit(['backend','frontend','orchestrator'].every(n=>l.includes(n+' online'))?0:1)})\" < <(docker exec postiz pm2 jlist)"
