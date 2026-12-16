@@ -2,23 +2,27 @@
 
 Script: `neptive/scripts/deploy-prod.sh`. Everything below was rehearsed locally on the production image
 (`neptive/dev/rehearse-prod-image.sh`, `neptive/dev/prod-check.mjs`) against a restored production dump; the first run on the server was the deploy of 19 Nov (see "Deploy log"). The server runs
-`neptive-next-9c02592b` since 30 Nov (see "Deploy log"); `neptive-next-1d17c275` is prepared, not deployed (next section).
+`neptive-next-9c02592b` since 30 Nov (see "Deploy log"); `neptive-next-2fabf788` is prepared, not deployed (next section).
 
-## Next deploy, prepared (16 Dec 2026): `neptive-next-1d17c275`
+## Next deploy, prepared (16 Dec 2026): `neptive-next-2fabf788`
+
+**Do not use `1d17c275`** (first build of this fix): the independent review found that it left a BOM-prefixed array unrepaired and rewrote legitimate JSON text such as `[{"content":"x"}]`. Its local image tag was removed; `2fabf788` supersedes it.
 
 Not deployed yet. Publishing fix only: a `Post.content` stored as the composer array
 (`[{"content":"<caption>","id":"","image":[...]}]`) is now published as its caption. Before, such rows (loaded by SQL)
 went to Instagram / Facebook with the whole JSON as the caption (8 real posts); production data was already normalized to
 plain text, this is the defence so it cannot happen again.
 
-- Image `local/postiz-neptive:neptive-next-1d17c275` (commit `1d17c275` of `neptive-next`), id
-  `sha256:75d4a26880d44d0e59378596eeae51c887caa722babdae32299698ca145a8816`, amd64, 2,373,214,085 bytes (about 2.37 GB, same
+- Image `local/postiz-neptive:neptive-next-2fabf788` (commit `2fabf788` of `neptive-next`), id
+  `sha256:ddfd9910be23bdb9b65db9f07c215b1293f4578b2514743fc76045f9653d6dc1`, amd64, 2,372,745,229 bytes (about 2.37 GB, same
   as the previous ones). Built with exactly step 1's command (`git archive` + `docker build -f Dockerfile.dev --build-arg
-  NEXT_PUBLIC_VERSION=neptive`), no `.env` / dev data. Commits after `1d17c275` touch only docs.
+  NEXT_PUBLIC_VERSION=neptive`), no `.env` / dev data. Commits after `2fabf788` touch only docs.
 - What changes for portal users: nothing visible. For whoever loads posts: `Post.content` must be plain text
   (`neptive/docs/variants-loading.md`); the wrong form is now repaired at publish time and at the API, not stored.
-  Mechanics: `unwrapComposerContent` (pure, `neptive/domain/post-content.ts`) takes the first element's `content` when the
-  string is a non-empty JSON array of objects whose first element has a string `content`; anything else is unchanged.
+  Mechanics: `unwrapComposerContent` (pure, `neptive/domain/post-content.ts`) takes the first element's `content` only for the real composer shape: the string (a leading BOM is ignored for the parse) is a
+  non-empty JSON array of objects whose first element has a string `content` **and an `image` key holding an array** (possibly
+  empty); anything else is unchanged, original string intact. So `[{"content":"x"}]` and `[{"content":"x","id":"1"}]` are published as written.
+  Double-serialized strings and nested arrays are not decoded (decision).
   Called from `PostsService.updateTags` (both publish activities, so posts, thread comments and every provider; no
   workflow file touched, no Temporal replay impact) and from the `PostContent.content` transform of the create-post DTO.
   Two upstream files touched (`posts.service.ts`, `create.post.dto.ts`), listed in `UPSTREAM-SYNC.md`.
@@ -32,7 +36,13 @@ plain text, this is the defence so it cannot happen again.
   array form (copy of a real Casa Pandora row of the dump, sanitized dummy token) was started on the local Temporal
   (`postWorkflowV112`) and the real orchestrator sent the provider call `POST /feed` with `message` = the plain caption (no `[{`,
   no `"content"`); post `PUBLISHED`. The provider's `fetch` was replaced by a recorder for Meta hosts (nothing left the machine).
-  Not exercised: the old image sending the JSON for contrast, Instagram (only the shared path, via the mapping test), a real Meta account.
+  Rerun on `2fabf788` with a real composer-shape row (`image` array): same result. Not exercised: the old image sending the JSON for contrast, Instagram (only the shared path, via the mapping test; `postSocialPending` is covered by the activity test), a real Meta account.
+- **Not covered by this image** (pre-existing gaps, found by the review, deliberately left): a composer-array `Post.content` already stored is still
+  shown as JSON by the Postiz calendar/editor, the public preview (`/public/posts/:id`) and the public API reads; webhooks carry the stored
+  value; `createPost` called internally (MCP, autopost, clipping) and `updateUnpublishedPost` store the value as given; `validatePosts`
+  checks length / emptiness on the raw value before the DTO transform; short links and statistics read the raw value;
+  double-serialized strings and nested arrays are not repaired. The only protections are the publish path and the HTTP DTO.
+  Loaders must keep writing plain text (`neptive/docs/variants-loading.md`).
 - **Disk: free space first, or the preflight stops.** Read on 16 Dec: `/` 48 GB, 41 GB used, **7.0 GB free**, preflight wants 14 GB.
   Server images: `local/postiz-neptive:neptive` = `neptive-next-9c02592b` (`360dcb729db5`, running, built 2 weeks ago) and
   `rollback-20261130-1825` = `neptive-next-5a594471` (`f31f4a72daa1`, 3 weeks old); each pair is one image, so **both tags of
@@ -43,9 +53,9 @@ plain text, this is the defence so it cannot happen again.
   ```
 
   A write on the server: only with Lorenzo's approval; expect about 18 GB free afterwards, about 7 GB after the load. Not done.
-- Deploy: `neptive/scripts/deploy-prod.sh --dry-run --stop-before-schema --sha 1d17c275` (run on 16 Dec: printed all 8 steps, executed
+- Deploy: `neptive/scripts/deploy-prod.sh --dry-run --stop-before-schema --sha 2fabf788` (run on 16 Dec: printed all 8 steps, executed
   nothing), then
-  `neptive/scripts/deploy-prod.sh --i-have-approval --stop-before-schema --sha 1d17c275`. The image already exists locally, so the
+  `neptive/scripts/deploy-prod.sh --i-have-approval --stop-before-schema --sha 2fabf788`. The image already exists locally, so the
   script skips the build. Expected downtime 1 to 2 minutes (1 min 10 s on 30 Nov); rollback as in "Rollback".
 
 ## What the server looks like (read-only checks, 19 Nov 2026)
