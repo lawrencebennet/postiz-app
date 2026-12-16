@@ -28,6 +28,25 @@ the publish and marks the post `ERROR` with a "Neptive: not published…" messag
 - never delete variant rows to "free" a post: insert a new post group instead. Rows are soft-removed
   (`removedAt`) and keep blocking on purpose.
 
+## `Post.content` is plain text, never the composer array
+
+`Post.content` is the caption exactly as the provider receives it: plain text (real newlines) or the editor's HTML.
+**Never** store the composer's wire format `[{"content":"<caption>","id":"","image":[...]}]` in it: that array is what
+the composer *sends*, not what the database holds, and a row loaded that way once went out on Instagram and Facebook
+with the whole JSON as the caption (8 real posts). Media goes in `Post.image` (JSON array of `{id, path}`), not in
+`content`.
+
+```sql
+-- right: an E'' string, so \n is a newline; double any single quote
+insert into "Post"(..., content, ...) values (..., E'Una stanza, una finestra.\n\n#newlife', ...);
+-- wrong: '[{"content": "Una stanza...", "id": ""}]'
+```
+
+The code now defends against the wrong form (`unwrapComposerContent`, in the publish path and in the API DTO, takes
+the caption of the first element), but that is a safety net: the Postiz editor, calendar and any export read the
+column as is (only the portal preview also unpacks it). Before releasing a load, `select id from "Post" where content like '[%' and "deletedAt" is null;` must return
+no rows.
+
 ## Rows to insert (N variants for one item)
 
 Prerequisites: the posts exist in `"Post"` (one `group` per variant, on integrations of the same customer),
