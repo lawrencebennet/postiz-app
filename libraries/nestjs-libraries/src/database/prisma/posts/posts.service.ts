@@ -800,7 +800,8 @@ export class PostsService {
 
   public async updateTags(orgId: string, posts: Post[]): Promise<Post[]> {
     // Neptive: every publish path (post and comment activities) goes through here;
-    // a composer-array content must reach the provider as its caption only
+    // a composer-array content must reach the provider as its caption only.
+    // Returns copies of the rows (never the objects it received).
     const post = posts.map((p) => ({
       ...p,
       content: unwrapComposerContent(p.content),

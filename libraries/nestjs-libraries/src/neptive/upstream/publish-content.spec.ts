@@ -64,10 +64,14 @@ function row(id: string, content: string): any {
 }
 
 function setup() {
-  const sent: { post: any[]; comment: any[] } = { post: [], comment: [] };
+  const sent: { post: any[]; comment: any[]; pending: any[] } = { post: [], comment: [], pending: [] };
   const provider = {
     editor: 'normal',
     mentionFormat: undefined,
+    postPending: jest.fn(async (_i: string, _t: string, posts: any[]) => {
+      sent.pending.push(...posts.map((p) => p.message));
+      return posts.map((p) => ({ id: p.id, postId: 'p', releaseURL: 'u', status: 'ok' }));
+    }),
     post: jest.fn(async (_i: string, _t: string, posts: any[]) => {
       sent.post.push(...posts.map((p) => p.message));
       return posts.map((p) => ({ id: p.id, postId: 'p', releaseURL: 'u', status: 'ok' }));
@@ -103,13 +107,33 @@ describe('publish path: Post.content in composer-array form reaches the provider
 
   it('postSocial: root and thread comments, each unwrapped', async () => {
     const { activity, integration, sent } = setup();
-    await activity.postSocial(integration, [row('p1', ARRAY_FORM), row('p2', '[{"content":"risposta","id":""}]')]);
+    await activity.postSocial(integration, [row('p1', ARRAY_FORM), row('p2', '[{"content":"risposta","id":"","image":[]}]')]);
     expect(sent.post).toEqual([CAPTION, 'risposta']);
+  });
+
+  it('postSocialPending: root post and thread comment reach postPending unwrapped', async () => {
+    const { activity, integration, sent, provider } = setup();
+    await activity.postSocialPending(integration, [row('p1', ARRAY_FORM), row('p2', '[{"content":"risposta","id":"","image":[]}]')]);
+    expect(provider.postPending).toHaveBeenCalledTimes(1);
+    expect(provider.post).not.toHaveBeenCalled();
+    expect(sent.pending).toEqual([CAPTION, 'risposta']);
+  });
+
+  it('a BOM-prefixed composer array is unwrapped on the way to the provider', async () => {
+    const { activity, integration, sent } = setup();
+    await activity.postSocial(integration, [row('p1', '\uFEFF' + ARRAY_FORM)]);
+    expect(sent.post).toEqual([CAPTION]);
+  });
+
+  it('legitimate JSON text without an image array is published as written', async () => {
+    const { activity, integration, sent } = setup();
+    await activity.postSocial(integration, [row('p1', '[{"content":"x","id":"1"}]')]);
+    expect(sent.post).toEqual(['[{"content":"x","id":"1"}]']);
   });
 
   it('postComment: comment posts', async () => {
     const { activity, integration, sent } = setup();
-    await activity.postComment(integration, 'p1', 'last', [row('p2', '[{"content":"risposta","id":""}]')]);
+    await activity.postComment(integration, 'p1', 'last', [row('p2', '[{"content":"risposta","id":"","image":[]}]')]);
     expect(sent.comment).toEqual(['risposta']);
   });
 
@@ -121,7 +145,7 @@ describe('publish path: Post.content in composer-array form reaches the provider
 
   it('unwraps before the (post:id) tag replacement', async () => {
     const { activity, integration, sent } = setup();
-    await activity.postSocial(integration, [row('p1', '[{"content":"vedi (post:abc)","id":""}]')]);
+    await activity.postSocial(integration, [row('p1', '[{"content":"vedi (post:abc)","id":"","image":[]}]')]);
     expect(sent.post).toEqual(['vedi ']);
   });
 });

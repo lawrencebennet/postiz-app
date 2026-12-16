@@ -9,12 +9,14 @@ describe('PostContent DTO transform', () => {
   const make = (content: unknown) => plainToInstance(PostContent, { content, image: [] }).content;
 
   it('unwraps a composer array before sanitizing', () => {
-    expect(make('[{"content":"Ciao ✨","id":""}]')).toContain('Ciao ✨');
-    expect(make('[{"content":"Ciao ✨","id":""}]')).not.toContain('"content"');
+    expect(make('[{"content":"Ciao ✨","id":"","image":[]}]')).toBe(make('Ciao ✨'));
+    expect(make('[{"content":"Ciao ✨","id":"","image":[]}]')).toBe('Ciao ✨');
+    expect(make('\uFEFF[{"content":"Ciao ✨","id":"","image":[]}]')).toBe('Ciao ✨');
   });
 
-  it('keeps ordinary content as before', () => {
-    expect(make('<p>Ciao</p>')).toContain('Ciao');
-    expect(make('[Nuovo] reel')).toContain('[Nuovo] reel');
+  it('keeps ordinary content and legitimate JSON text as before', () => {
+    expect(make('<p>Ciao</p>')).toBe('<p>Ciao</p>');
+    expect(make('[Nuovo] reel')).toBe('[Nuovo] reel');
+    expect(make('[{"content":"x","id":"1"}]')).toBe('[{"content":"x","id":"1"}]');
   });
 });
