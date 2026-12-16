@@ -2,88 +2,11 @@
 
 Script: `neptive/scripts/deploy-prod.sh`. Everything below was rehearsed locally on the production image
 (`neptive/dev/rehearse-prod-image.sh`, `neptive/dev/prod-check.mjs`) against a restored production dump; the first run on the server was the deploy of 19 Nov (see "Deploy log"). The server runs
-`neptive-next-9c02592b` since 30 Nov (see "Deploy log"); `neptive-next-2fabf788` is prepared, not deployed (next section).
+`neptive-next-2fabf788` since 16 Dec (see "Deploy log"); nothing is pending (next section).
 
-## Next deploy, prepared (16 Dec 2026): `neptive-next-2fabf788`
+## Next deploy: nothing pending
 
-**Do not use `1d17c275`** (first build of this fix): the independent review found that it left a BOM-prefixed array unrepaired and rewrote legitimate JSON text such as `[{"content":"x"}]`. Its local image tag was removed; `2fabf788` supersedes it.
-
-Not deployed yet. Publishing fix only: a `Post.content` stored as the composer array
-(`[{"content":"<caption>","id":"","image":[...]}]`) is now published as its caption. Before, such rows (loaded by SQL)
-went to Instagram / Facebook with the whole JSON as the caption (8 real posts); production data was already normalized to
-plain text, this is the defence so it cannot happen again.
-
-- Image `local/postiz-neptive:neptive-next-2fabf788` (commit `2fabf788` of `neptive-next`), id
-  `sha256:ddfd9910be23bdb9b65db9f07c215b1293f4578b2514743fc76045f9653d6dc1`, amd64, 2,372,745,229 bytes (about 2.37 GB, same
-  as the previous ones). Built with exactly step 1's command (`git archive` + `docker build -f Dockerfile.dev --build-arg
-  NEXT_PUBLIC_VERSION=neptive`), no `.env` / dev data. Commits after `2fabf788` touch only docs.
-- What changes for portal users: nothing visible. For whoever loads posts: `Post.content` must be plain text
-  (`neptive/docs/variants-loading.md`); the wrong form is now repaired at publish time and at the API, not stored.
-  Mechanics: `unwrapComposerContent` (pure, `neptive/domain/post-content.ts`) takes the first element's `content` only for the real composer shape: the string (a leading BOM is ignored for the parse) is a
-  non-empty JSON array of objects whose first element has a string `content` **and an `image` key holding an array** (possibly
-  empty); anything else is unchanged, original string intact. So `[{"content":"x"}]` and `[{"content":"x","id":"1"}]` are published as written.
-  Double-serialized strings and nested arrays are not decoded (decision).
-  Called from `PostsService.updateTags` (both publish activities, so posts, thread comments and every provider; no
-  workflow file touched, no Temporal replay impact) and from the `PostContent.content` transform of the create-post DTO.
-  Two upstream files touched (`posts.service.ts`, `create.post.dto.ts`), listed in `UPSTREAM-SYNC.md`.
-- Schema: none. `schema.prisma` is byte-identical to `9c02592b` (checked with `git diff`), so the schema step is expected to
-  find nothing (0 statements).
-- Checked: Neptive jest suite, `pnpm run build` (backend, frontend with Next's TypeScript check, orchestrator, with
-  `--max-old-space-size=12288`; the default heap ran out of memory on the workstation, the Dockerfile uses 4096 and builds), brand-check.
-  The image was smoke-tested (`rehearse-prod-image.sh restore` + `env` + `schema` + `plain`/`up`, prod dump of 19 Nov: row counts of
-  the 82 existing tables unchanged, 104 tables after, backend / frontend / orchestrator online, 0 restarts, `/auth/login` and
-  `/portal/login` 200, `/api/neptive/portal/me` 401). End to end on that container: a QUEUE Facebook post whose `content` is the
-  array form (copy of a real Casa Pandora row of the dump, sanitized dummy token) was started on the local Temporal
-  (`postWorkflowV112`) and the real orchestrator sent the provider call `POST /feed` with `message` = the plain caption (no `[{`,
-  no `"content"`); post `PUBLISHED`. The provider's `fetch` was replaced by a recorder for Meta hosts (nothing left the machine).
-  Rerun on `2fabf788` with a real composer-shape row (`image` array): same result. Not exercised: the old image sending the JSON for contrast, Instagram (only the shared path, via the mapping test; `postSocialPending` is covered by the activity test), a real Meta account.
-- **Not covered by this image** (pre-existing gaps, found by the review, deliberately left): a composer-array `Post.content` already stored is still
-  shown as JSON by the Postiz calendar/editor, the public preview (`/public/posts/:id`) and the public API reads; webhooks carry the stored
-  value; `createPost` called internally (MCP, autopost, clipping) and `updateUnpublishedPost` store the value as given; `validatePosts`
-  checks length / emptiness on the raw value before the DTO transform; short links and statistics read the raw value;
-  double-serialized strings and nested arrays are not repaired. The only protections are the publish path and the HTTP DTO.
-  Loaders must keep writing plain text (`neptive/docs/variants-loading.md`).
-- **Disk: free space first, or the preflight stops.** Read on 16 Dec: `/` 48 GB, 41 GB used, **7.0 GB free**, preflight wants 14 GB.
-  Server images: `local/postiz-neptive:neptive` = `neptive-next-9c02592b` (`360dcb729db5`, running, built 2 weeks ago) and
-  `rollback-20261130-1825` = `neptive-next-5a594471` (`f31f4a72daa1`, 3 weeks old); each pair is one image, so **both tags of
-  `f31f4a72` must go** (this loses the 24 Nov rollback; the deploy tags the running `9c02592b` as the new rollback):
-
-  ```
-  ssh neptive-hostinger-01 'docker rmi local/postiz-neptive:rollback-20261130-1825 local/postiz-neptive:neptive-next-5a594471; df -h /'
-  ```
-
-  A write on the server: only with Lorenzo's approval; expect about 18 GB free afterwards, about 7 GB after the load. Not done.
-- Deploy: `neptive/scripts/deploy-prod.sh --dry-run --stop-before-schema --sha 2fabf788` (run on 16 Dec: printed all 8 steps, executed
-  nothing), then
-  `neptive/scripts/deploy-prod.sh --i-have-approval --stop-before-schema --sha 2fabf788`. The image already exists locally, so the
-  script skips the build. Expected downtime 1 to 2 minutes (1 min 10 s on 30 Nov); rollback as in "Rollback".
-
-## What the server looks like (read-only checks, 19 Nov 2026)
-
-- `neptive-hostinger-01`, x86_64 (same as the workstation, the image is amd64), 1 vCPU, 3.8 GB RAM (about 1.5 GB
-  available) + 2 GB swap, Ubuntu 26.04, Docker 29.1.3 with the containerd image store, Compose 2.40.3.
-- `/opt/postiz-neptive/compose.yml`: service `postiz`, `image: local/postiz-neptive:neptive`, a `build:` section
-  (context `/home/lorenzo/postiz-neptive`, `Dockerfile.dev`, arg `NEXT_PUBLIC_VERSION: neptive`), port
-  `127.0.0.1:4007:5000`, `restart: unless-stopped`, env file `/etc/neptive/postiz.env` (never read here).
-- Container CMD: `nginx && pnpm run pm2`; `pm2` runs `prisma db push` (no flags) then backend, frontend, orchestrator.
-- The checkout `/home/lorenzo/postiz-neptive` is on branch `neptive` at `a76c75ef` with 10 uncommitted files
-  (preserved as commit `4cb078c3`). **Temporal bind-mounts `/home/lorenzo/postiz-neptive/dynamicconfig`**, so that
-  directory must stay where it is.
-- Disk: `/` 48 GB, 33 GB used, **15 GB free**. `docker system df`: build cache 10.2 GB.
-
-## The image
-
-| | |
-|---|---|
-| tag | `local/postiz-neptive:neptive-next-d54aa4c8` (commit `d54aa4c8` of `neptive-next`) |
-| id | `sha256:e50c031735e4432b13cc06afa95152289af2a056829ac0985f2f3e6d558b6f93` |
-| build | `Dockerfile.dev`, `--build-arg NEXT_PUBLIC_VERSION=neptive`, nothing else (production passes nothing else). Built from `git archive`, so no `.env` and no `neptive/dev/.data` can get in (`.dockerignore` also excludes them now: before this change a plain `docker build .` on the workstation would have baked the local `.env` and the customer dumps into the image) |
-| size | **2.37 GB** as exported by `docker save` (layers are already gzip-compressed, so zstd/ssh compression saves ~0.2 %); ~9.2 GB unpacked; `docker images` shows 11.4 GB. The image now on the server shows 6.66 GB the same way |
-| build time | 8 min here; the Next/Nest builds alone 1m49 cold |
-| transfer | measured upload to the server: 2.0 MB/s (100 MB in 49 s). **2.37 GB is about 20 minutes** (25 at 1.6 MB/s). The site stays up meanwhile; `docker load` runs under `nice`/`ionice`, expect slower pages while it unpacks |
-
-`NEXT_PUBLIC_*` values: production passes only `NEXT_PUBLIC_VERSION=neptive` at build time. `NEXT_PUBLIC_BACKEND_URL`
-and friends come from the container environment at run time (compose), so the image is not tied to a URL.
+The server runs `neptive-next-2fabf788` since 16 Dec (see "Deploy log"). Before the next deploy: the server has `neptive-next-2fabf788` (live) and `9c02592b` (rollback tag `rollback-20261216-1334`, two tags, one image `360dcb729db5`) and 7.0 GB free; remove both `360dcb729db5` tags first (preflight wants 14 GB). Do **not** reintroduce `1d17c275` (BOM / composer-shape bug, superseded).
 
 ### Free disk space (needed before the load)
 
@@ -255,6 +178,38 @@ identical to the repo's `dynamicconfig/`) is what finally lets the checkout go.
   returns early without them, so no email leaves today. Unchanged by this deploy.
 
 ## Deploy log
+
+### 2026-12-16 (Europe/Rome), fourth deploy: `neptive-next-2fabf788`
+
+- Command: `deploy-prod.sh --i-have-approval --stop-before-schema --sha 2fabf788 --date 20261216-1334`, exit 0. Approved by
+  Lorenzo. Log: `neptive/dev/.data/deploy-20261216-1334.log` (not committed). Dry run first, same flags.
+- Image: `local/postiz-neptive:neptive-next-2fabf788`, id `sha256:ddfd9910be23bdb9b65db9f07c215b1293f4578b2514743fc76045f9653d6dc1`
+  (now also `local/postiz-neptive:neptive`; id checked locally before and on the server after the load). Transfer + load about
+  20 minutes (13:36 -> 13:56), site up. Fix carried: composer-array `Post.content` published as its caption (publish path + DTO).
+- Rollback tag: `local/postiz-neptive:rollback-20261216-1334` -> `sha256:360dcb729db515251e4dcdcbcde04c22cb54cb55a8debde700c126ad1574b38f`
+  (= `neptive-next-9c02592b`, the image that ran until 13:56). No database restore needed (schema unchanged).
+- Backups in `/root/backups/` (sha256 written, `pg_restore --list` ok): `postiz-db-pre-neptive-next-20261216-1334.dump`
+  (337,205 B, sha256 `eb3d3fdbc312b51b79e36a48949f11d532a0114c0c38f2693a06b07d5e3ff015`),
+  `temporal-db-pre-neptive-next-20261216-1334.dump` (123,110 B, sha256
+  `1734320b2bbeb9bac8496e28cf7bf31bd61a4145153ab24272afb1bd18263a0e`), `compose-pre-neptive-next-20261216-1334.yml`,
+  `schema-diff-20261216-1334.sql` (empty: 0 statements).
+- Disk: 7.0 GB free at start; `docker rmi` of `rollback-20261130-1825` and `neptive-next-5a594471` (both `f31f4a72`, approved by
+  Lorenzo) -> 17 GB free; no build-cache prune; after the load and switch **7.0 GB free** (`/` 86 %).
+- Downtime: **13:56:18 -> 13:58:00 CET = 1 min 42 s**. Schema: 0 statements, 0 DROP, row counts of 104 tables identical before/after
+  the schema step; no drift between preflight and the stop.
+- Preflight snapshot: 9 unexpired portal sessions, Post 114 (DRAFT 90, PUBLISHED 9, QUEUE 15): identical after. No QUEUE post on a real
+  channel due within 3 hours (next real ones: the two of 19 Dec 18:30 Rome); no workflow with a pending activity (Temporal:
+  4 running = digest, streak, the two `post_*` timers); the QUEUE posts of Oct/Nov on DEMO tokens and one real past-due Facebook
+  post (19 Nov) not touched.
+- Post-deploy checks: container `4578683f81a0` on the new id, 0 restarts; pm2 backend/frontend/orchestrator online, 0 restarts;
+  "Backend is running" once; no ERROR / Prisma / unhandled lines in the log; `Array.isArray(first.image)` 1 match in
+  `post-content.js` under both `/app/apps/orchestrator/dist` and `/app/apps/backend/dist`; `/auth/login`, `/portal/login`, `/privacy`
+  200, no "Postiz" in the two login pages; `/api/neptive/portal/me` 401; cross-origin POST to `/api/neptive/portal-auth/login` 403;
+  2 min soak (120 requests to `/portal/login`): 120 x 200, 0 x 502; Post counts and sessions identical to the preflight; the two
+  real posts of 19 Dec 18:30 (`965b5092...`, `bcca47a9...`) still QUEUE, content starts with `D` (not `[`), workflows
+  `post_<id>` RUNNING on Temporal.
+- Deviations: none in the script run (it passed first time). No client login, admin login or magic link used. Not verified: an actual
+  publish with the new image on a real account (the 19 Dec posts will be the first).
 
 ### 2026-11-30 (Europe/Rome), third deploy: `neptive-next-9c02592b`
 
