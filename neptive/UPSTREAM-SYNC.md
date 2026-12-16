@@ -59,8 +59,9 @@ Measured with `git diff upstream/main` after the v2.26.0 merge, minus the owned 
 | `apps/frontend/src/components/layout/layout.context.tsx` | portal 401 handling, store `neptive-portal` header | auto-merged |
 | `apps/frontend/src/components/layout/top.menu.tsx` | "Agency" menu item | auto-merged |
 | `libraries/helpers/src/utils/custom.fetch.func.ts` | send `neptive-portal` header in NOT_SECURED mode | auto-merged |
+| `libraries/nestjs-libraries/src/dtos/posts/create.post.dto.ts` | import + `unwrapComposerContent` inside the `PostContent.content` `@Transform`, before `sanitizePostContent` (API entry; see "Deliberate divergences") | new on `neptive-next` (composer-array caption defence) |
 | `libraries/nestjs-libraries/src/temporal/temporal.module.ts` | import + `interceptors` line in the worker `workerOptions` (variant publish gate) | new on `neptive-next` (post variants) |
-| `libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts` | `isOwnPostWorkflow` helper + a `continue` guard in the terminate loops of `startWorkflow` and `deletePost`; `deletePost` terminates the workflows of every root of the group (new private `terminatePostWorkflows`, also by id); `changeDate` restarts the workflow of a QUEUE post still waiting (see "Deliberate divergences") | new on `neptive-next` (approval scheduling); upstream edits this file often, keep the guard in both loops |
+| `libraries/nestjs-libraries/src/database/prisma/posts/posts.service.ts` | `isOwnPostWorkflow` helper + a `continue` guard in the terminate loops of `startWorkflow` and `deletePost`; `deletePost` terminates the workflows of every root of the group (new private `terminatePostWorkflows`, also by id); `changeDate` restarts the workflow of a QUEUE post still waiting (see "Deliberate divergences"); `updateTags` unwraps a composer-array `content` to its caption (1 import + 6 lines, see "Deliberate divergences") | new on `neptive-next` (approval scheduling); upstream edits this file often, keep the guard in both loops |
 | `package.json`, `pnpm-lock.yaml` | `embla-carousel-react` dependency | auto-merged (lockfile verified with `--frozen-lockfile`) |
 | `package.json`, `pnpm-lock.yaml` | **Next 16.4.2 -> 16.4.6** (`next` dependency, `pnpm.overrides.next`, `eslint-config-next`): see "Deliberate divergences" | will conflict if upstream moves `next` on the same lines: keep the higher version |
 | `.gitignore` | ignore Next-generated `apps/frontend/AGENTS.md`/`CLAUDE.md` | auto-merged |
@@ -73,7 +74,7 @@ Measured with `git diff upstream/main` after the v2.26.0 merge, minus the owned 
 | `apps/backend/src/api/routes/copilot.controller.ts` | `/copilot/chat` and `/copilot/agent` answer 503 when `OPENAI_API_KEY` is missing instead of leaving the request open (2 lines; see "Deliberate divergences") | new (found in the production-image rehearsal) |
 | new files in upstream folders | `apps/frontend/src/app/manifest.ts`, `app/(app)/opengraph-image.png`, `app/(app)/apple-icon.png` | no merge risk unless upstream adds the same files |
 
-**23 upstream files** differ from `upstream/main` (20 modified + 3 new, `package.json`/`pnpm-lock.yaml` counted).
+**24 upstream files** differ from `upstream/main` (21 modified + 3 new, `package.json`/`pnpm-lock.yaml` counted).
 The white-label adds 6 modified + 3 new; it also removed the earlier draft edits of `auth/login/page.tsx`,
 `auth/page.tsx`, `components/auth/register.tsx`, `components/ui/logo-text.component.tsx` (back to upstream).
 How the white-label works and how to check it: `neptive/WHITE-LABEL.md`. `sync-upstream.sh` runs the brand
@@ -117,6 +118,17 @@ check as step 4b.
   passed: the calendar sends `'update'` for "Just update the post details" on published / past-QUEUE posts, whose
   workflow may be publishing right now (a restart could publish twice). The calendar's normal drag of a future post
   already sends `'schedule'`. Spec in the same file, e2e scenario 7. Drop both rows when upstream fixes them.
+
+- **A composer-array `Post.content` is published as its caption** (`posts.service.ts` `updateTags`, `create.post.dto.ts`).
+  Rows loaded by SQL with `content = '[{"content":"<caption>","id":"","image":[...]}]'` (the composer's wire format, not
+  what the database stores) used to go to the provider verbatim: 8 posts left on Instagram / Facebook with the JSON as
+  the caption. `unwrapComposerContent` (`neptive/domain/post-content.ts`, pure) returns the first element's `content`
+  for exactly that shape and leaves everything else untouched. Applied in `updateTags` because both publish paths
+  (`postSocialBody` for posts and thread comments, `postComment`) call it on the rows right before building the provider
+  messages: one place covers every provider and no workflow or activity file changes. Also in the DTO transform so the
+  API never stores the array form. Specs: `neptive/upstream/publish-content.spec.ts` (real `PostActivity` +
+  `PostsService.updateTags`, fake provider), `post-dto-content.spec.ts`, `neptive/domain/post-content.spec.ts`.
+  Drop only if upstream guarantees plain content; after a merge re-check that `updateTags` still runs on both paths.
 
 ## What to re-check by hand after each merge (the script cannot)
 

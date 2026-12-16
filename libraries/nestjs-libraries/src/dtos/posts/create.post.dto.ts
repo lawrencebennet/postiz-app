@@ -21,6 +21,7 @@ import {
 } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
 import { ValidContent } from '@gitroom/helpers/utils/valid.images';
 import { sanitizePostContent } from '@gitroom/helpers/utils/sanitize.post.content';
+import { unwrapComposerContent } from '@gitroom/nestjs-libraries/neptive/domain/post-content';
 
 export class Integration {
   @IsDefined()
@@ -32,7 +33,7 @@ export class PostContent {
   @IsDefined()
   @IsString()
   @Validate(ValidContent)
-  @Transform(({ value }) => sanitizePostContent(value))
+  @Transform(({ value }) => sanitizePostContent(unwrapComposerContent(value)))
   content: string;
 
   @IsOptional()

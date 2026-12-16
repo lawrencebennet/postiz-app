@@ -59,6 +59,7 @@ import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validatio
 import { postContentPlainText } from '@gitroom/helpers/utils/sanitize.post.content';
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { countLength } from '@gitroom/helpers/utils/count.length';
+import { unwrapComposerContent } from '@gitroom/nestjs-libraries/neptive/domain/post-content';
 
 // Neptive: `postId="<id>"` on the TEXT search attribute also lists workflows of
 // other posts sharing any hyphen token of the id. Only post_<id> (startWorkflow)
@@ -797,7 +798,13 @@ export class PostsService {
     return this._postRepository.getOldPosts(orgId, date);
   }
 
-  public async updateTags(orgId: string, post: Post[]): Promise<Post[]> {
+  public async updateTags(orgId: string, posts: Post[]): Promise<Post[]> {
+    // Neptive: every publish path (post and comment activities) goes through here;
+    // a composer-array content must reach the provider as its caption only
+    const post = posts.map((p) => ({
+      ...p,
+      content: unwrapComposerContent(p.content),
+    }));
     const plainText = JSON.stringify(post);
     const extract = Array.from(
       plainText.match(/\(post:[a-zA-Z0-9-_]+\)/g) || []
