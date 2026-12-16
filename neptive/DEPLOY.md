@@ -2,7 +2,51 @@
 
 Script: `neptive/scripts/deploy-prod.sh`. Everything below was rehearsed locally on the production image
 (`neptive/dev/rehearse-prod-image.sh`, `neptive/dev/prod-check.mjs`) against a restored production dump; the first run on the server was the deploy of 19 Nov (see "Deploy log"). The server runs
-`neptive-next-9c02592b` since 30 Nov (see "Deploy log"); nothing is pending.
+`neptive-next-9c02592b` since 30 Nov (see "Deploy log"); `neptive-next-1d17c275` is prepared, not deployed (next section).
+
+## Next deploy, prepared (16 Dec 2026): `neptive-next-1d17c275`
+
+Not deployed yet. Publishing fix only: a `Post.content` stored as the composer array
+(`[{"content":"<caption>","id":"","image":[...]}]`) is now published as its caption. Before, such rows (loaded by SQL)
+went to Instagram / Facebook with the whole JSON as the caption (8 real posts); production data was already normalized to
+plain text, this is the defence so it cannot happen again.
+
+- Image `local/postiz-neptive:neptive-next-1d17c275` (commit `1d17c275` of `neptive-next`), id
+  `sha256:75d4a26880d44d0e59378596eeae51c887caa722babdae32299698ca145a8816`, amd64, 2,373,214,085 bytes (about 2.37 GB, same
+  as the previous ones). Built with exactly step 1's command (`git archive` + `docker build -f Dockerfile.dev --build-arg
+  NEXT_PUBLIC_VERSION=neptive`), no `.env` / dev data. Commits after `1d17c275` touch only docs.
+- What changes for portal users: nothing visible. For whoever loads posts: `Post.content` must be plain text
+  (`neptive/docs/variants-loading.md`); the wrong form is now repaired at publish time and at the API, not stored.
+  Mechanics: `unwrapComposerContent` (pure, `neptive/domain/post-content.ts`) takes the first element's `content` when the
+  string is a non-empty JSON array of objects whose first element has a string `content`; anything else is unchanged.
+  Called from `PostsService.updateTags` (both publish activities, so posts, thread comments and every provider; no
+  workflow file touched, no Temporal replay impact) and from the `PostContent.content` transform of the create-post DTO.
+  Two upstream files touched (`posts.service.ts`, `create.post.dto.ts`), listed in `UPSTREAM-SYNC.md`.
+- Schema: none. `schema.prisma` is byte-identical to `9c02592b` (checked with `git diff`), so the schema step is expected to
+  find nothing (0 statements).
+- Checked: Neptive jest suite, `pnpm run build` (backend, frontend with Next's TypeScript check, orchestrator, with
+  `--max-old-space-size=12288`; the default heap ran out of memory on the workstation, the Dockerfile uses 4096 and builds), brand-check.
+  The image was smoke-tested (`rehearse-prod-image.sh restore` + `env` + `schema` + `plain`/`up`, prod dump of 19 Nov: row counts of
+  the 82 existing tables unchanged, 104 tables after, backend / frontend / orchestrator online, 0 restarts, `/auth/login` and
+  `/portal/login` 200, `/api/neptive/portal/me` 401). End to end on that container: a QUEUE Facebook post whose `content` is the
+  array form (copy of a real Casa Pandora row of the dump, sanitized dummy token) was started on the local Temporal
+  (`postWorkflowV112`) and the real orchestrator sent the provider call `POST /feed` with `message` = the plain caption (no `[{`,
+  no `"content"`); post `PUBLISHED`. The provider's `fetch` was replaced by a recorder for Meta hosts (nothing left the machine).
+  Not exercised: the old image sending the JSON for contrast, Instagram (only the shared path, via the mapping test), a real Meta account.
+- **Disk: free space first, or the preflight stops.** Read on 16 Dec: `/` 48 GB, 41 GB used, **7.0 GB free**, preflight wants 14 GB.
+  Server images: `local/postiz-neptive:neptive` = `neptive-next-9c02592b` (`360dcb729db5`, running, built 2 weeks ago) and
+  `rollback-20261130-1825` = `neptive-next-5a594471` (`f31f4a72daa1`, 3 weeks old); each pair is one image, so **both tags of
+  `f31f4a72` must go** (this loses the 24 Nov rollback; the deploy tags the running `9c02592b` as the new rollback):
+
+  ```
+  ssh neptive-hostinger-01 'docker rmi local/postiz-neptive:rollback-20261130-1825 local/postiz-neptive:neptive-next-5a594471; df -h /'
+  ```
+
+  A write on the server: only with Lorenzo's approval; expect about 18 GB free afterwards, about 7 GB after the load. Not done.
+- Deploy: `neptive/scripts/deploy-prod.sh --dry-run --stop-before-schema --sha 1d17c275` (run on 16 Dec: printed all 8 steps, executed
+  nothing), then
+  `neptive/scripts/deploy-prod.sh --i-have-approval --stop-before-schema --sha 1d17c275`. The image already exists locally, so the
+  script skips the build. Expected downtime 1 to 2 minutes (1 min 10 s on 30 Nov); rollback as in "Rollback".
 
 ## What the server looks like (read-only checks, 19 Nov 2026)
 
